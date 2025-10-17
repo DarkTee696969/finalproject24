@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตรวจวัดคุณภาพอากาศ</title>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin:0; padding:0; background-color:#f5f7fb; color:#1a2b49;}
+    h1,h2 { text-align:center; margin:0; padding:20px 0; }
+    h1 { background:linear-gradient(135deg,#003366,#0059b3); color:#fff; }
+    #overallStatus { font-size:1.3rem; padding:10px 15px; border-radius:8px; margin:15px auto; width:fit-content; }
+    
+    /* Sensor Boxes */
+    #container { display:flex; justify-content:center; gap:1.5rem; flex-wrap:wrap; margin:20px auto; max-width:1000px; }
+    .box { border-radius:12px; padding:1.5rem 2rem; min-width:160px; flex:1 1 160px; max-width:200px; background:linear-gradient(135deg,#ffffff,#f0f4fa); box-shadow:0 6px 14px rgba(0,51,102,0.15); text-align:center; font-weight:600; display:flex; flex-direction:column; justify-content:center; transition: transform 0.25s ease, box-shadow 0.25s ease; cursor:pointer; }
+    .box:hover { transform:translateY(-4px); box-shadow:0 10px 20px rgba(0,51,102,0.25); }
+    .icon { font-size:2rem; margin-bottom:6px; color:#003366; }
+    .label { font-size:0.95rem; margin-bottom:10px; text-transform:uppercase; letter-spacing:1px; color:#004080; }
+    .value { font-size:2.5rem; font-weight:700; }
+    .value-green { color:#2e8b57; }
+    .value-red { color:#b22222; }
+
+    /* Node Status */
+    #nodeStatusContainer { display:flex; justify-content:center; gap:1rem; flex-wrap:wrap; margin:10px auto 20px auto; }
+    .node-box { padding:10px 15px; border-radius:8px; color:#fff; font-weight:600; min-width:80px; text-align:center; transition: transform 0.2s ease; }
+    .node-box:hover { transform:translateY(-2px); }
+
+    /* Chart */
+    #chartBox { position:relative; height:380px; width:95vw; max-width:850px; margin:20px auto; box-shadow:0 6px 14px rgba(0,51,102,0.15); border-radius:12px; background:#fff; padding:20px 25px; }
+
+    /* Buttons */
+    #bottomButtons { display:flex; justify-content:center; gap:1.2rem; margin:30px 0 40px 0; flex-wrap:wrap;}
+    #bottomButtons button { padding:12px 28px; font-size:1rem; cursor:pointer; border:none; border-radius:8px; background:linear-gradient(135deg,#004080,#0066cc); color:#fff; font-weight:600; box-shadow:0 4px 10px rgba(0,0,0,0.15); transition:0.3s; }
+    #bottomButtons button:hover { background:linear-gradient(135deg,#003366,#0059b3); transform:translateY(-2px); }
+
+    /* Modal */
+    #modalStandard, #sensorModal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); justify-content:center; align-items:center; z-index:1000; }
+    #modalStandardContent, #sensorModalContent { background:#fff; padding:20px; border-radius:12px; max-width:720px; width:90%; max-height:80%; overflow:auto; text-align:center; box-shadow:0 8px 20px rgba(0,0,0,0.25); }
+    #modalStandardContent table, #sensorModalContent table { width:100%; border-collapse:collapse; text-align:center; font-family:Arial,sans-serif; }
+    #modalStandardContent th, #sensorModalContent th { background:#004080; color:#fff; font-weight:600; padding:8px; }
+    #modalStandardContent td, #sensorModalContent td { padding:8px; border-bottom:1px solid #ddd; }
+    #modalStandardContent tr:nth-child(even), #sensorModalContent tr:nth-child(even) { background:#f0f4fa; }
+    #modalStandardContent h2, #sensorModalContent h2 { margin-top:0; color:#004080; font-weight:700; }
+    #modalStandardContent button, #sensorModalContent button { margin-top:20px; padding:10px 20px; border-radius:8px; border:none; background:#b22222; color:#fff; cursor:pointer; transition:0.3s; }
+    #modalStandardContent button:hover, #sensorModalContent button:hover { background:#8b1a1a; }
+
+    @media(max-width:480px){ .box{min-width:45%; max-width:45%; margin-bottom:15px;} #chartBox{width:100vw;border-radius:0;} #bottomButtons{flex-direction:column; gap:1rem;} #bottomButtons button{width:100%;} }
+  </style>
+</head>
+<body>
+  <h1>ตรวจวัดคุณภาพอากาศ</h1>
+  <h2 id="overallStatus">กำลังโหลดสถานะ...</h2>
+
+  <h2>สถานะ Node Sensor</h2>
+  <div id="nodeStatusContainer"></div>
+
+  <div id="container">
+    <div class="box" id="boxTemp"><div class="icon">🌡️</div><div class="label">อุณหภูมิ</div><div class="value value-green" id="temp">-- °C</div></div>
+    <div class="box" id="boxHumi"><div class="icon">💧</div><div class="label">ความชื้น</div><div class="value value-green" id="humi">-- %</div></div>
+    <div class="box" id="boxLight"><div class="icon">☀️</div><div class="label">แสง</div><div class="value value-green" id="light">-- lx</div></div>
+    <div class="box" id="boxDust"><div class="icon">🌫️</div><div class="label">PM2.5</div><div class="value value-green" id="dust">-- µg/m³</div></div>
+    <div class="box" id="boxPeople"><div class="icon">👥</div><div class="label">จำนวนคน</div><div class="value value-green" id="people">--</div></div>
+  </div>
+
+  <div id="chartBox"><canvas id="realtimeChart"></canvas></div>
+
+  <div id="bottomButtons">
+    <button onclick="window.location.href='index.html'">หน้าหลัก</button>
+    <button onclick="window.location.href='history.html'">ดูย้อนหลัง</button>
+    <button id="btnStandard">มาตรฐาน</button>
+  </div>
+
+  <!-- Standard Modal -->
+  <div id="modalStandard">
+    <div id="modalStandardContent">
+      <h2>มาตรฐานสภาพแวดล้อม</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>จำนวนคน</th>
+            <th>อุณหภูมิ (°C)</th>
+            <th>ความชื้น (%)</th>
+            <th>CO₂ (ppm)</th>
+            <th>PM2.5 (µg/m³)</th>
+            <th>แสง (lux)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>5-10 คน</td><td>20-22</td><td>40-50</td><td>&lt;600</td><td>&lt;5</td><td>300-400</td></tr>
+          <tr><td>11-20 คน</td><td>19-22</td><td>40-50</td><td>&lt;800</td><td>&lt;5</td><td>350-450</td></tr>
+          <tr><td>21-30 คน</td><td>18-21</td><td>40-50</td><td>&lt;1000</td><td>&lt;5</td><td>400-500</td></tr>
+          <tr><td>31-40 คน</td><td>18-20</td><td>40-50</td><td>&lt;1200</td><td>&lt;5</td><td>450-600</td></tr>
+          <tr><td>41-50 คน</td><td>18-20</td><td>40-50</td><td>&lt;1400</td><td>&lt;5</td><td>500-600</td></tr>
+        </tbody>
+      </table>
+      <button id="btnCloseModal">ปิด</button>
+    </div>
+  </div>
+
+  <!-- Sensor Modal -->
+  <div id="sensorModal">
+    <div id="sensorModalContent">
+      <h2 id="sensorModalTitle">ข้อมูล Sensor</h2>
+      <p id="sensorModalText"></p>
+      <button id="btnCloseSensorModal">ปิด</button>
+    </div>
+  </div>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyCHXM350C5jkbmBDa2PRiWJ1XLgERuPDOg",
+      databaseURL: "https://web-project-e4e48-default-rtdb.asia-southeast1.firebasedatabase.app"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const MAX_POINTS=30, tempData=[], humiData=[], lightData=[], dustData=[], peopleData=[], timeLabels=[];
+    let lastUpdateTime=0, UPDATE_INTERVAL=1000;
+    function pushData(arr,val){ if(arr.length>=MAX_POINTS) arr.shift(); arr.push(val); }
+
+    function getLightRangeByPeople(people){ if(people<=10) return [300,400]; if(people<=20) return [350,450]; if(people<=30) return [400,500]; if(people<=40) return [450,550]; return [500,600]; }
+
+    function getColorClass(value,min,max,isLessThan=false){ return isLessThan?(value<min?'value-green':'value-red'):(value>=min && value<=max?'value-green':'value-red'); }
+
+    function updateOverallStatus(){
+      const elems=['temp','humi','light','dust'];
+      let allGreen=true, allRed=true;
+      elems.forEach(id=>{
+        const cls=document.getElementById(id).className;
+        if(cls.includes('value-red')) allGreen=false;
+        if(cls.includes('value-green')) allRed=false;
+      });
+      const statusEl=document.getElementById('overallStatus');
+      if(allGreen){ statusEl.textContent='เหมาะสมที่จะอยู่อาศัย'; statusEl.style.backgroundColor='#2e8b57'; statusEl.style.color='#fff'; }
+      else if(allRed || document.getElementById('dust').className.includes('value-red')){ statusEl.textContent='ไม่เหมาะสมที่จะอยู่อาศัย'; statusEl.style.backgroundColor='#b22222'; statusEl.style.color='#fff'; }
+      else{ statusEl.textContent='เริ่มจะไม่เหมาะสมที่จะอยู่อาศัย'; statusEl.style.backgroundColor='#ffd700'; statusEl.style.color='#1a2b49'; }
+    }
+
+    function updateUIPartial(data,people){
+      const now=Date.now(); if(now-lastUpdateTime<UPDATE_INTERVAL) return; lastUpdateTime=now;
+      const timeStr=new Date().toLocaleTimeString();
+      document.getElementById('temp').textContent=data.temperature.toFixed(1)+" °C";
+      document.getElementById('humi').textContent=data.humidity.toFixed(1)+" %";
+      document.getElementById('light').textContent=data.light.toFixed(0)+" lx";
+      document.getElementById('dust').textContent=data.dust.toFixed(3)+" µg/m³";
+
+      document.getElementById('temp').className=getColorClass(data.temperature,20,22);
+      document.getElementById('humi').className=getColorClass(data.humidity,40,50);
+      document.getElementById('dust').className=getColorClass(data.dust,5,0,true);
+
+      const lightRange=getLightRangeByPeople(people);
+      if(lightRange) document.getElementById('light').className=getColorClass(data.light,lightRange[0],lightRange[1]);
+      else document.getElementById('light').className='value-red';
+
+      pushData(timeLabels,timeStr);
+      pushData(tempData,data.temperature);
+      pushData(humiData,data.humidity);
+      pushData(lightData,data.light);
+      pushData(dustData,data.dust);
+
+      updateOverallStatus();
+      realtimeChart.update('none');
+    }
+
+    function updatePeople(people){
+      const peopleEl=document.getElementById('people');
+      peopleEl.textContent=people;
+      peopleEl.className=(people>=0 && people<=50)?'value-green':'value-red';
+      pushData(peopleData,people);
+
+      db.ref('/average').once('value').then(snapshot=>{
+        const val=snapshot.val();
+        if(val) updateUIPartial({temperature: val.temperature||0, humidity: val.humidity||0, light: val.light||0, dust: val.dust||0}, people);
+      });
+      realtimeChart.update('none');
+    }
+
+    const ctx=document.getElementById('realtimeChart').getContext('2d');
+    const realtimeChart=new Chart(ctx,{ type:'line', data:{ labels:timeLabels, datasets:[
+      {label:'Temperature (°C)',data:tempData,borderColor:'rgba(255,99,132,1)',backgroundColor:'rgba(255,99,132,0.2)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,borderWidth:2,cubicInterpolationMode:'monotone'},
+      {label:'Humidity (%)',data:humiData,borderColor:'rgba(54,162,235,1)',backgroundColor:'rgba(54,162,235,0.2)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,borderWidth:2,cubicInterpolationMode:'monotone'},
+      {label:'Light (lx)',data:lightData,borderColor:'rgba(255,159,64,1)',backgroundColor:'rgba(255,159,64,0.2)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,borderWidth:2,cubicInterpolationMode:'monotone'},
+      {label:'Dust (µg/m³)',data:dustData,borderColor:'rgba(75,192,192,1)',backgroundColor:'rgba(75,192,192,0.2)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,borderWidth:2,cubicInterpolationMode:'monotone'},
+      {label:'People',data:peopleData,borderColor:'rgba(153,102,255,1)',backgroundColor:'rgba(153,102,255,0.2)',fill:true,tension:0.4,pointRadius:4,pointHoverRadius:6,borderWidth:2,cubicInterpolationMode:'monotone'}
+    ]}, options:{ responsive:true, maintainAspectRatio:false, animation:false, interaction:{mode:'nearest', intersect:false}, plugins:{legend:{position:'top', labels:{font:{size:14},usePointStyle:true,padding:20}}}, scales:{ x:{display:true,title:{display:true,text:'Time',font:{size:16}},ticks:{maxRotation:45,minRotation:30,maxTicksLimit:10},grid:{display:false}}, y:{beginAtZero:true,title:{display:true,text:'Value',font:{size:16}},ticks:{stepSize:1},grid:{color:'rgba(200,200,200,0.3)'}}}} });
+
+    db.ref('/average').on('value',snapshot=>{ const val=snapshot.val(); if(val) updateUIPartial({temperature: val.temperature||0, humidity: val.humidity||0, light: val.light||0, dust: val.dust||0}, val.people||0); });
+    db.ref('/people').on('value', snapshot=>{ const val=snapshot.val(); if(val!==null) updatePeople(val); });
+    db.ref('/nodes').on('value', snapshot=>{ const data=snapshot.val(); const container=document.getElementById('nodeStatusContainer'); container.innerHTML=''; for(let node in data){ const status=data[node]; const div=document.createElement('div'); div.textContent="Node "+node; div.className='node-box'; div.style.backgroundColor=status?'#2e8b57':'#b22222'; container.appendChild(div); } });
+
+    const btn=document.getElementById('btnStandard'); const modal=document.getElementById('modalStandard'); const btnClose=document.getElementById('btnCloseModal');
+    btn.addEventListener('click', ()=>modal.style.display='flex'); btnClose.addEventListener('click', ()=>modal.style.display='none');
+    window.addEventListener('click', e=>{ if(e.target===modal) modal.style.display='none'; });
+
+    const sensorModal=document.getElementById('sensorModal');
+    const sensorTitle=document.getElementById('sensorModalTitle');
+    const sensorText=document.getElementById('sensorModalText');
+    const sensorClose=document.getElementById('btnCloseSensorModal');
+    sensorClose.addEventListener('click', ()=>sensorModal.style.display='none');
+    window.addEventListener('click', e=>{ if(e.target===sensorModal) sensorModal.style.display='none'; });
+
+    function showSensorModal(sensor,value){
+      let title='', msg='';
+      switch(sensor){
+        case 'temp': title='อุณหภูมิ'; if(value<20) msg='อากาศค่อนข้างเย็น ควรปรับอุณหภูมิให้ 20-22 °C'; else if(value>22) msg='อากาศค่อนข้างร้อน ควรปรับอุณหภูมิให้ 20-22 °C'; else msg='อุณหภูมิเหมาะสม'; break;
+        case 'humi': title='ความชื้น'; if(value<40) msg='ความชื้นต่ำ ควรเพิ่มความชื้นให้ 40-50%'; else if(value>50) msg='ความชื้นสูง ควรลดความชื้นให้ 40-50%'; else msg='ความชื้นเหมาะสม'; break;
+        case 'light': title='แสง'; msg='ค่าแสงควรอยู่ในช่วงเหมาะสมตามจำนวนคนในห้อง'; break;
+        case 'dust': title='PM2.5'; if(value>5) msg='ค่า PM2.5 สูง! ไม่ควรอยู่ในห้องเพราะอาจเป็นอันตรายต่อสุขภาพ'; else msg='ค่า PM2.5 ปลอดภัย'; break;
+        case 'people': title='จำนวนคน'; if(value>50) msg='จำนวนคนมากเกินไป ควรลดจำนวนคนในห้อง'; else msg='จำนวนคนเหมาะสม'; break;
+      }
+      sensorTitle.textContent=title; sensorText.textContent=msg; sensorModal.style.display='flex';
+    }
+
+    document.getElementById('temp').addEventListener('click', ()=>showSensorModal('temp',parseFloat(document.getElementById('temp').textContent)));
+    document.getElementById('humi').addEventListener('click', ()=>showSensorModal('humi',parseFloat(document.getElementById('humi').textContent)));
+    document.getElementById('light').addEventListener('click', ()=>showSensorModal('light',parseFloat(document.getElementById('light').textContent)));
+    document.getElementById('dust').addEventListener('click', ()=>showSensorModal('dust',parseFloat(document.getElementById('dust').textContent)));
+    document.getElementById('people').addEventListener('click', ()=>showSensorModal('people',parseInt(document.getElementById('people').textContent)));
+  </script>
+</body>
+</html>
